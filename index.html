@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quiz Challenge</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", Arial, sans-serif;
+  background: #edf8f5;
+  color: #173e38;
+}
+
+header {
+  background: #008b75;
+  color: white;
+  padding: 20px;
+  text-align: center;
+}
+
+header h1 {
+  margin: 0;
+}
+
+main {
+  max-width: 850px;
+  margin: 30px auto;
+  padding: 15px;
+}
+
+.card {
+  background: white;
+  padding: 25px;
+  border-radius: 18px;
+  margin-bottom: 20px;
+  box-shadow: 0 5px 20px #00000012;
+}
+
+h2 {
+  color: #008b75;
+}
+
+button {
+  background: #008b75;
+  color: white;
+  border: none;
+  padding: 14px 20px;
+  margin: 6px 4px 6px 0;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+button:hover {
+  background: #006d5d;
+}
+
+button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.secondary {
+  background: #dcefe9;
+  color: #075d50;
+}
+
+input, textarea, select {
+  width: 100%;
+  padding: 13px;
+  margin: 8px 0 16px;
+  border: 1px solid #b9d9d0;
+  border-radius: 9px;
+  font: inherit;
+}
+
+.answer {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #dff2ec;
+  color: #124c41;
+}
+
+.answer.correct {
+  background: #a6e6b2;
+}
+
+.answer.wrong {
+  background: #ffc7c7;
+}
+
+.hidden {
+  display: none;
+}
+
+.pin {
+  font-size: 42px;
+  font-weight: bold;
+  color: #008b75;
+  letter-spacing: 6px;
+}
+
+.score {
+  font-size: 35px;
+  color: #008b75;
+  font-weight: bold;
+}
+
+.timer {
+  font-size: 25px;
+  color: #c05b13;
+  font-weight: bold;
+}
+
+.status {
+  color: #586e69;
+}
+
+.error {
+  color: #b42335;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th, td {
+  padding: 12px;
+  border-bottom: 1px solid #dcebe6;
+  text-align: left;
+}
+
+@media (max-width: 600px) {
+  .card {
+    padding: 18px;
+  }
+  .pin {
+    font-size: 30px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>🎮 Quiz Challenge</h1>
+  <p>Play • Learn • Compete</p>
+</header>
+
+<main id="app">
+  <div class="card">Connecting to Firebase...</div>
+</main>
+
+<script type="module">
+
+import { initializeApp } from
+"https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+
+import {
+  getAuth,
+  signInAnonymously,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+} from
+"https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+import {
+  getDatabase,
+  ref,
+  get,
+  set,
+  update,
+  onValue,
+  runTransaction
+} from
+"https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+
+// FIREBASE CONFIGURATION
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBWIuyM5-bwuG3azlq7fr8_38xfns5VaxA",
+  authDomain: "ees-q3-q4-fy2026.firebaseapp.com",
+  databaseURL:
+    "https://ees-q3-q4-fy2026-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "ees-q3-q4-fy2026",
+  storageBucket: "ees-q3-q4-fy2026.firebasestorage.app",
+  messagingSenderId: "82542023556",
+  appId: "1:82542023556:web:42e4882a1b61bbca0843d1"
+};
+
+const HOST_UID = "dujCsz40gSWHWoHTsvUfb4rL8TH3";
+
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getDatabase(firebaseApp);
+
+const app = document.getElementById("app");
+
+let currentUser = null;
+let currentGame = null;
+let currentQuiz = null;
+let currentQuestion = 0;
+let totalScore = 0;
+let correctCount = 0;
+let remainingTime = 0;
+let timer = null;
+let unsubscribe = null;
+let answered = false;
+
+
+// HELPERS
+
+function safe(text) {
+  return String(text ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[char]));
+}
+
+function show(html) {
+  app.innerHTML = html;
+  window.scrollTo(0, 0);
+}
+
+function stopListeners() {
+  clearInterval(timer);
+  timer = null;
+
+  if (unsubscribe) {
+    unsubscribe();
+    unsubscribe = null;
+  }
+}
+
+function isHost() {
+  return currentUser?.uid === HOST_UID;
+}
+
+async function ensureParticipant() {
+  if (!auth.currentUser) {
+    await signInAnonymously(auth);
+  }
+
+  currentUser = auth.currentUser;
+}
+
+function displayError(error) {
+  alert(error.message || String(error));
+}
+
+function createPIN() {
+  return String(
+    Math.floor(100000 + Math.random() * 900000)
+  );
+}
+
+
+// HOME PAGE
+
+function home() {
+  stopListeners();
+  currentGame = null;
+
+  show(`
+    <div class="card">
+      <h2>Welcome to Quiz Challenge! 🎉</h2>
+      <p>Join a quiz from anywhere using your name and Game PIN.</p>
+
+      <button id="joinBtn">📱 Join Live Quiz</button>
+      <button id="hostBtn">🎤 Host Dashboard</button>
+    </div>
+
+    <div class="card">
+      <h3>How it works</h3>
+      <p>1. Host creates a quiz.</p>
+      <p>2. Host generates a 6-digit PIN.</p>
+      <p>3. Participants join using the PIN.</p>
+      <p>4. Everyone answers questions.</p>
+      <p>5. Scores appear on the leaderboard.</p>
+    </div>
+  `);
+
+  document.getElementById("joinBtn").onclick = joinPage;
+  document.getElementById("hostBtn").onclick =
+    isHost() ? hostDashboard : hostLogin;
+}
+
+
+// HOST LOGIN
+
+function hostLogin() {
+  stopListeners();
+
+  show(`
+    <div class="card">
+      <h2>🔐 Host Login</h2>
+
+      <label>Email</label>
+      <input id="hostEmail" type="email">
+
+      <label>Password</label>
+      <input id="hostPassword" type="password">
+
+      <p id="loginError" class="error"></p>
+
+      <button id="loginBtn">Login</button>
+      <button id="backBtn" class="secondary">Back</button>
+    </div>
+  `);
+
+  document.getElementById("backBtn").onclick = home;
+
+  document.getElementById("loginBtn").onclick = async () => {
+    try {
+      await signInWithEmailAndPassword(
+        auth,
+        document.getElementById("hostEmail").value,
+        document.getElementById("hostPassword").value
+      );
+
+      currentUser = auth.currentUser;
+
+      if (!isHost()) {
+        throw new Error("This account is not an authorized host.");
+      }
+
+      hostDashboard();
+
+    } catch (error) {
+      document.getElementById("loginError").textContent =
+        error.message;
+    }
+  };
+}
+
+
+// HOST DASHBOARD
+
+async function hostDashboard() {
+  if (!isHost()) {
+    hostLogin();
+    return;
+  }
+
+  stopListeners();
+
+  try {
+    const snapshot = await get(ref(db, "quizzes"));
+    const quizzes = snapshot.val() || {};
+
+    show(`
+      <div class="card">
+        <h2>🎤 Host Dashboard</h2>
+
+        <button id="createBtn">+ Create Quiz</button>
+        <button id="logoutBtn" class="secondary">Logout</button>
+      </div>
+
+      <div class="card">
+        <h2>Your Quizzes</h2>
+
+        ${
+          Object.entries(quizzes).map(([id, quiz]) => `
+            <div class="card">
+              <h3>${safe(quiz.title)}</h3>
+              <p>${quiz.questions.length} questions</p>
+
+              <button data-start="${id}">
+                Generate Game PIN
+              </button>
+            </div>
+          `).join("") || "<p>No quizzes yet.</p>"
+        }
+      </div>
+    `);
+
+    document.getElementById("createBtn").onclick =
+      createQuizPage;
+
+    document.getElementById("logoutBtn").onclick = async () => {
+      await signOut(auth);
+      await ensureParticipant();
+      home();
+    };
+
+    document.querySelectorAll("[data-start]").forEach(button => {
+      button.onclick = () => startLiveGame(button.dataset.start);
+    });
+
+  } catch (error) {
+    displayError(error);
+  }
+}
+
+
+// CREATE QUIZ
+
+function createQuizPage() {
+  show(`
+    <div class="card">
+      <h2>📝 Create Quiz</h2>
+
+      <label>Quiz Title</label>
+      <input id="quizTitle" placeholder="Enter quiz title">
+
+      <div id="questionContainer"></div>
+
+      <button id="addQuestionBtn" class="secondary">
+        + Add Question
+      </button>
+
+      <button id="saveQuizBtn">
+        💾 Save Quiz
+      </button>
+
+      <p id="quizError" class="error"></p>
+    </div>
+  `);
+
+  addQuestion();
+
+  document.getElementById("addQuestionBtn").onclick =
+    addQuestion;
+
+  document.getElementById("saveQuizBtn").onclick =
+    saveQuiz;
+}
+
+function addQuestion() {
+  const container =
+    document.getElementById("questionContainer");
+
+  const number = container.children.length + 1;
+
+  if (number > 30) {
+    alert("Maximum 30 questions.");
+    return;
+  }
+
+  const div = document.createElement("div");
+  div.className = "card questionEditor";
+
+  div.innerHTML = `
+    <h3>Question ${number}</h3>
+
+    <label>Question</label>
+    <textarea class="questionText"></textarea>
+
+    <label>Answer A</label>
+    <input class="optionA">
+
+    <label>Answer B</label>
+    <input class="optionB">
+
+    <label>Answer C</label>
+    <input class="optionC">
+
+    <label>Answer D</label>
+    <input class="optionD">
+
+    <label>Correct Answer</label>
+    <select class="correctAnswer">
+      <option value="0">A</option>
+      <option value="1">B</option>
+      <option value="2">C</option>
+      <option value="3">D</option>
+    </select>
+
+    <label>Time Limit</label>
+    <select class="timeLimit">
+      <option value="10">10 seconds</option>
+      <option value="20" selected>20 seconds</option>
+      <option value="30">30 seconds</option>
+      <option value="60">60 seconds</option>
+    </select>
+  `;
+
+  container.appendChild(div);
+}
+
+async function saveQuiz() {
+  const title =
+    document.getElementById("quizTitle").value.trim();
+
+  const questions = [];
+
+  document.querySelectorAll(".questionEditor").forEach(div => {
+    questions.push({
+      text: div.querySelector(".questionText").value.trim(),
+
+      options: [
+        div.querySelector(".optionA").value.trim(),
+        div.querySelector(".optionB").value.trim(),
+        div.querySelector(".optionC").value.trim(),
+        div.querySelector(".optionD").value.trim()
+      ],
+
+      correct: Number(
+        div.querySelector(".correctAnswer").value
+      ),
+
+      time: Number(
+        div.querySelector(".timeLimit").value
+      )
+    });
+  });
+
+  if (
+    !title ||
+    questions.some(q =>
+      !q.text || q.options.some(option => !option)
+    )
+  ) {
+    document.getElementById("quizError").textContent =
+      "Please complete all questions and answers.";
+    return;
+  }
+
+  try {
+    const quizId = "quiz_" + Date.now();
+
+    await set(ref(db, "quizzes/" + quizId), {
+      title,
+      questions
+    });
+
+    alert("Quiz saved successfully!");
+    hostDashboard();
+
+  } catch (error) {
+    displayError(error);
+  }
+}
+
+
+// GENERATE LIVE GAME PIN
+
+async function startLiveGame(quizId) {
+  if (!isHost()) return;
+
+  try {
+    let pin = createPIN();
+
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const gameRef = ref(db, `sessions/${pin}/meta`);
+
+      const result = await runTransaction(
+        gameRef,
+        existing => {
+          if (existing !== null) return;
+
+          return {
+            qid: quizId,
+            hostUid: currentUser.uid,
+            started: false,
+            ended: false,
+            createdAt: Date.now()
+          };
+        },
+        { applyLocally: false }
+      );
+
+      if (result.committed) {
+        hostLobby(pin);
+        return;
+      }
+
+      pin = createPIN();
+    }
+
+    throw new Error("Could not generate a unique PIN.");
+
+  } catch (error) {
+    displayError(error);
+  }
+}
+
+
+// HOST LOBBY
+
+function hostLobby(pin) {
+  stopListeners();
+
+  show(`
+    <div class="card">
+      <h2>🎮 Live Quiz Lobby</h2>
+
+      <p>Share this Game PIN:</p>
+
+      <div class="pin">${pin}</div>
+
+      <p id="playerCount">Waiting for participants...</p>
+
+      <div id="playerList"></div>
+
+      <button id="startGameBtn">▶ Start Quiz</button>
+      <button id="leaderboardBtn" class="secondary">
+        🏆 Leaderboard
+      </button>
+      <button id="endGameBtn" class="secondary">
+        End Game
+      </button>
+    </div>
+  `);
+
+  unsubscribe = onValue(
+    ref(db, `sessions/${pin}/players`),
+    snapshot => {
+      const players = snapshot.val() || {};
+      const list = Object.values(players);
+
+      const count = document.getElementById("playerCount");
+      const container = document.getElementById("playerList");
+
+      if (!count || !container) return;
+
+      count.textContent = `${list.length} participant(s) joined`;
+
+      container.innerHTML = list.map(player =>
+        `<p>✅ ${safe(player.name)}</p>`
+      ).join("");
+    },
+    displayError
+  );
+
+  document.getElementById("startGameBtn").onclick =
+    async () => {
+      try {
+        await update(ref(db, `sessions/${pin}/meta`), {
+          started: true
+        });
+
+        alert("Quiz started!");
+
+      } catch (error) {
+        displayError(error);
+      }
+    };
+
+  document.getElementById("leaderboardBtn").onclick =
+    () => showLeaderboard(pin);
+
+  document.getElementById("endGameBtn").onclick =
+    async () => {
+      try {
+        await update(ref(db, `sessions/${pin}/meta`), {
+          ended: true
+        });
+
+        showLeaderboard(pin);
+
+      } catch (error) {
+        displayError(error);
+      }
+    };
+}
+
+
+// PARTICIPANT JOIN PAGE
+
+function joinPage() {
+  stopListeners();
+
+  show(`
+    <div class="card">
+      <h2>📱 Join Live Quiz</h2>
+
+      <label>Your Name</label>
+      <input id="participantName" maxlength="60">
+
+      <label>6-Digit Game PIN</label>
+      <input id="gamePIN" maxlength="6" inputmode="numeric">
+
+      <p id="joinError" class="error"></p>
+
+      <button id="joinGameBtn">Join Game</button>
+      <button id="backBtn" class="secondary">Back</button>
+    </div>
+  `);
+
+  document.getElementById("backBtn").onclick = home;
+
+  document.getElementById("joinGameBtn").onclick =
+    joinGame;
+}
+
+async function joinGame() {
+  const name =
+    document.getElementById("participantName").value.trim();
+
+  const pin =
+    document.getElementById("gamePIN").value.trim();
+
+  const errorBox =
+    document.getElementById("joinError");
+
+  if (!name || !/^[0-9]{6}$/.test(pin)) {
+    errorBox.textContent =
+      "Please enter your name and a valid 6-digit PIN.";
+    return;
+  }
+
+  try {
+    await ensureParticipant();
+
+    const snapshot = await get(
+      ref(db, `sessions/${pin}/meta`)
+    );
+
+    const game = snapshot.val();
+
+    if (!game || game.ended) {
+      throw new Error("Game PIN not found or game has ended.");
+    }
+
+    await set(
+      ref(db, `sessions/${pin}/players/${currentUser.uid}`),
+      { name }
+    );
+
+    currentGame = {
+      pin,
+      name,
+      quizId: game.qid
+    };
+
+    currentQuestion = 0;
+    totalScore = 0;
+    correctCount = 0;
+
+    waitingRoom();
+
+  } catch (error) {
+    errorBox.textContent = error.message;
+  }
+}
+
+
+// PARTICIPANT WAITING ROOM
+
+function waitingRoom() {
+  stopListeners();
+
+  show(`
+    <div class="card">
+      <h2>✅ Successfully Joined!</h2>
+
+      <h3>${safe(currentGame.name)}</h3>
+
+      <p>Game PIN: ${currentGame.pin}</p>
+
+      <p>Waiting for host to start...</p>
+    </div>
+  `);
+
+  unsubscribe = onValue(
+    ref(db, `sessions/${currentGame.pin}/meta`),
+
+    snapshot => {
+      const game = snapshot.val();
+
+      if (!game || game.ended) {
+        stopListeners();
+        show('<div class="card">This game has ended.</div>');
+        return;
+      }
+
+      if (game.started) {
+        stopListeners();
+        loadQuiz();
+      }
+    },
+
+    displayError
+  );
+}
+
+
+// LOAD QUIZ
+
+async function loadQuiz() {
+  try {
+    const snapshot = await get(
+      ref(db, `quizzes/${currentGame.quizId}`)
+    );
+
+    currentQuiz = snapshot.val();
+
+    if (!currentQuiz) {
+      throw new Error("Quiz not found.");
+    }
+
+    displayQuestion();
+
+  } catch (error) {
+    displayError(error);
+  }
+}
+
+
+// DISPLAY QUESTION
+
+function displayQuestion() {
+  clearInterval(timer);
+
+  if (currentQuestion >= currentQuiz.questions.length) {
+    finishQuiz();
+    return;
+  }
+
+  const question =
+    currentQuiz.questions[currentQuestion];
+
+  remainingTime = question.time;
+  answered = false;
+
+  show(`
+    <div class="card">
+
+      <p>
+        Question ${currentQuestion + 1}
+        of ${currentQuiz.questions.length}
+      </p>
+
+      <div class="timer">
+        ⏱ <span id="timerDisplay">${remainingTime}</span>s
+      </div>
+
+      <h2>${safe(question.text)}</h2>
+
+      ${question.options.map((option, index) => `
+        <button class="answer" data-answer="${index}">
+          ${"ABCD"[index]}. ${safe(option)}
+        </button>
+      `).join("")}
+
+      <p id="answerFeedback"></p>
+
+      <button id="nextQuestionBtn" class="hidden">
+        Next Question →
+      </button>
+
+    </div>
+  `);
+
+  document.querySelectorAll("[data-answer]").forEach(button => {
+    button.onclick = () =>
+      submitAnswer(Number(button.dataset.answer));
+  });
+
+  document.getElementById("nextQuestionBtn").onclick = () => {
+    currentQuestion++;
+    displayQuestion();
+  };
+
+  timer = setInterval(() => {
+    remainingTime = Math.max(0, remainingTime - 1);
+
+    const display =
+      document.getElementById("timerDisplay");
+
+    if (display) {
+      display.textContent = remainingTime;
+    }
+
+    if (remainingTime === 0) {
+      submitAnswer(-1);
+    }
+  }, 1000);
+}
+
+
+// ANSWER AND SCORING
+
+function submitAnswer(selected) {
+  if (answered) return;
+
+  answered = true;
+  clearInterval(timer);
+
+  const question =
+    currentQuiz.questions[currentQuestion];
+
+  const correct = selected === question.correct;
+
+  let points = 0;
+
+  if (correct) {
+    points = 500 +
+      Math.round(500 * remainingTime / question.time);
+
+    totalScore += points;
+    correctCount++;
+  }
+
+  document.querySelectorAll("[data-answer]").forEach(button => {
+    const index = Number(button.dataset.answer);
+
+    button.disabled = true;
+
+    if (index === question.correct) {
+      button.classList.add("correct");
+    } else if (index === selected) {
+      button.classList.add("wrong");
+    }
+  });
+
+  document.getElementById("answerFeedback").textContent =
+    correct
+      ? `✅ Correct! +${points} points`
+      : `❌ Correct answer: ${"ABCD"[question.correct]}`;
+
+  document.getElementById("nextQuestionBtn")
+    .classList.remove("hidden");
+}
+
+
+// FINISH QUIZ
+
+async function finishQuiz() {
+  clearInterval(timer);
+
+  show(`
+    <div class="card">
+      <h2>🎉 Quiz Completed!</h2>
+
+      <h3>${safe(currentGame.name)}</h3>
+
+      <div class="score">${totalScore} points</div>
+
+      <p>
+        ${correctCount} /
+        ${currentQuiz.questions.length} correct
+      </p>
+
+      <p id="saveStatus">Saving result...</p>
+
+      <button id="leaderboardBtn">
+        🏆 View Leaderboard
+      </button>
+    </div>
+  `);
+
+  document.getElementById("leaderboardBtn").onclick =
+    () => showLeaderboard(currentGame.pin);
+
+  try {
+    await set(
+      ref(
+        db,
+        `sessions/${currentGame.pin}/results/${currentUser.uid}`
+      ),
+      {
+        name: currentGame.name,
+        score: totalScore,
+        correct: correctCount,
+        questions: currentQuiz.questions.length
+      }
+    );
+
+    document.getElementById("saveStatus").textContent =
+      "✅ Result saved!";
+
+  } catch (error) {
+    document.getElementById("saveStatus").textContent =
+      "Result could not be saved: " + error.message;
+  }
+}
+
+
+// LIVE LEADERBOARD
+
+function showLeaderboard(pin) {
+  stopListeners();
+
+  show(`
+    <div class="card">
+      <h2>🏆 Live Leaderboard</h2>
+
+      <p>Game PIN: ${pin}</p>
+
+      <div id="leaderboardResults">
+        Loading results...
+      </div>
+
+      <button id="homeBtn" class="secondary">
+        Home
+      </button>
+    </div>
+  `);
+
+  document.getElementById("homeBtn").onclick = home;
+
+  unsubscribe = onValue(
+    ref(db, `sessions/${pin}/results`),
+
+    snapshot => {
+      const results = snapshot.val() || {};
+
+      const rankings = Object.values(results)
+        .sort((a, b) => b.score - a.score);
+
+      const container =
+        document.getElementById("leaderboardResults");
+
+      if (!container) return;
+
+      if (!rankings.length) {
+        container.textContent = "Waiting for results...";
+        return;
+      }
+
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Name</th>
+              <th>Points</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${rankings.map((player, index) => `
+              <tr>
+                <td>${index + 1}</td>
+                <td>${safe(player.name)}</td>
+                <td>${Number(player.score) || 0}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    },
+
+    displayError
+  );
+}
+
+
+// FIREBASE AUTHENTICATION
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+
+  if (!user) {
+    try {
+      await signInAnonymously(auth);
+    } catch (error) {
+      displayError(error);
+    }
+  }
+});
+
+home();
+
+</script>
+
+</body>
+</html>
